@@ -40,10 +40,12 @@
 #include "Common/RandomMapGenerator.h"
 #include "Common/RandomMapTemplate.h"
 #include "Common/StackDump.h"
+#include "Lib/Clock.h"
 #if defined(__linux__)
 #include <dlfcn.h>
 #include <unistd.h>
 #endif
+#include "Lib/Clock.h"
 #include "Lib/Trig.h"
 #include "GameNetwork/Connection.h"
 #include "GameLogic/CRCSnapshotRing.h"
@@ -19063,9 +19065,9 @@ TEST(write_the_maps_RMG_TEMPLATE_DUMP_names)
 		RandomMapGenerator::clampSettings( settings );
 		std::vector<char> map, preview;
 		RMGTemplateReport report;
-		const long long before = Clock_Ticks();
+		long long before = Clock_Ticks();
 		Bool built = rmgSynthesise( settings, exemplar, civilians ? isListedCivilian : NULL, map, &preview, &report );
-		const long long after = Clock_Ticks();
+		long long after = Clock_Ticks();
 		CHECK( built );
 		if( !built )
 			continue;

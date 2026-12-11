@@ -23,7 +23,7 @@ class ControlBar;
 class GameWindow;
 
 /** The sidebar art for the local player's side: the MappedImage `<Prefix>Sidebar<piece>`, Prefix
-	* AmericaPro, ChinaPro (Boss too), GLAPro or TurkiyePro, AmericaPro for a side it does not know; NULL
+	* AmericaPro, ChinaPro (Boss too), GLAPro, AmericaPro for a side it does not know; NULL
 	* when that side has no such piece.  Looked up once a piece and side, then kept.  `piece` is the name after
 	* "Sidebar": "TabBuildingsH", "CameoWell", "Plate". */
 const Image *Sidebar_image( const char *piece );
@@ -159,6 +159,13 @@ Bool Sidebar_cancelCursorMode( void );
 	* sell cursor, or the selection sold, or the mode off; the repair cursor on or off. */
 void Sidebar_pressSell( void );
 void Sidebar_pressRepair( void );
+
+class Object;
+class ThingTemplate;
+/** The builder to place `thing` for: the bar's stand-in when it offers it, a free one first, else the
+	* first of the player's builders that does (a captured one for a structure only it offers); NULL
+	* when none can.  The Bina tab's and the touch BUILD radial's. */
+Object *Sidebar_builderFor( const ThingTemplate *thing );
 
 class GameMessage;
 /** GUICommandTranslator's first look at every message: TRUE when the mode used it (destroy it).  The

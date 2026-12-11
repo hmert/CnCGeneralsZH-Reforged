@@ -804,7 +804,7 @@ GlobalData::GlobalData()
 	m_scenarioFile.clear(); // nothing is scripted; -scenario is a measuring tool and ruins the match it runs in
 	m_cinemaScript.clear(); // the interface is on and the camera belongs to the player
 	m_autoSkirmishTakeover = FALSE; // the AI plays the opponents unless -takeover empties their seats
-	m_autoSkirmishTakeoverSlot = -1;
+	m_autoSkirmishTakeoverSlots = 0;
 	for( Int slot = 0; slot < MAX_PLAYER_COUNT; slot++ )
 	{
 		m_autoSkirmishSide[ slot ].clear(); // every faction still comes out of the seed unless -side names one
@@ -819,6 +819,10 @@ GlobalData::GlobalData()
 	m_netGameStarted = FALSE;
 	m_netGameLocalSlot = 0;
 	m_netGameAISlots = 0;
+	m_coopKind = 0;
+	m_coopMission = 0;
+	m_coopDifficulty = 1;
+	m_coopGeneral = 0;
 	m_rejoinReplay.clear(); // a -netgame match starts from frame 0
 	m_rejoinFromSlot = -1;
 	m_onlineAutoRejoin = FALSE;
@@ -1065,6 +1069,15 @@ GlobalData::GlobalData()
 	m_gridKeys = FALSE;
 	// the game's own mouse unless the launcher passes -mouse reforged
 	m_mouseStyle = MOUSE_STYLE_CLASSIC;
+	// a phone has no mouse; anywhere else -touch tries them with one
+#if defined(__ANDROID__)
+	m_touchControls = TRUE;
+#else
+	m_touchControls = FALSE;
+#endif
+	// the twin thumbs until the first-run question or the Options row says PC (MainMenu.cpp)
+	m_touchLayout = TOUCH_LAYOUT_ANDROID;
+	m_touchLayoutFromCommandLine = FALSE;
 	// the lobby's own colours until somebody asks for something else
 	m_playerColorScheme = PLAYER_COLORS_ORIGINAL;
 	// the words the game shipped with until somebody picks a translation
@@ -1238,6 +1251,7 @@ GlobalData::GlobalData()
 	m_allowExitOutOfMovies = FALSE;
 	m_skipIntro = FALSE;
 	m_skipCutscenes = FALSE;
+	m_disableAIContent = FALSE;
 	m_loadScreenRender = FALSE;
   m_musicVolumeFactor = 0.5f;
  	m_SFXVolumeFactor = 0.5f;
@@ -1245,6 +1259,7 @@ GlobalData::GlobalData()
 	// Half the effects slider's 80: birds, wind and water used to play at the battle's volume and
 	// covered the replies and the guns.
 	m_ambientVolume = 80;		// retail's: ambience played at AudioSettings.ini's 80% effects volume
+	m_announcerVolume = 100;	// the announcers as they played before the slider
 	m_masterVolume = 100;
 	m_dynamicMusic = FALSE;
 	m_legacySound = TRUE;		// retail's mix; this is the one row where on is the original
@@ -1271,6 +1286,7 @@ GlobalData::GlobalData()
 	m_snapCameraRotateTo45 = FALSE;
 	m_zoomToCursor = FALSE;		// the wheel zooms on the middle of the screen, as 1.04 did, until ticked
 	m_zoomSpeed = 100;				// a notch moves the camera the 60 units it always did
+	m_touchDragSpeed = 100;		// the ground stays under the fingers, as the drag always did
 	m_isometricCamera = FALSE;
 	m_cameraShake = TRUE;
 	m_dragTolerance = 25;		// what Mouse.ini in INIZH.big says, so nothing moves until the slider does
@@ -1296,6 +1312,7 @@ GlobalData::GlobalData()
 	m_showAllyViews = TRUE;		// the owner's call (todo 848): on unless a player turns it off
 	m_hitFlash = FALSE;
 	m_damageNumbers = FALSE;
+	m_classicTargetMarkers = FALSE;
 	m_idleWorkerCamera = TRUE;		// retail's: the camera goes to the worker; off is what the fork added
 	m_workersReturnToSupply = TRUE;
 	m_archiveReplays = TRUE;
@@ -1817,6 +1834,10 @@ void GlobalData::parseGameDataDefinition( INI* ini )
 		TheWritableGlobalData->m_lightingStyle = LIGHTING_STYLE_CLASSIC;
 		TheWritableGlobalData->m_direct3D11PostChain = "off";
 	}
+
+	// a phone holds the heavy looks off whatever Options.ini says (OptionsCatalog.h); -touch is not read
+	// yet, so a desktop preview gets this from GameLODManager::init, after the command line
+	forcePhoneOptions();
 
 	applyWindowMode();
 }

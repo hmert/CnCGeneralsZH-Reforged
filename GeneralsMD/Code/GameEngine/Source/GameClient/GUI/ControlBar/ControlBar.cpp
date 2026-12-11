@@ -101,6 +101,7 @@
 #include "GameClient/MetaEvent.h"
 #include "GameClient/GameWindowTransitions.h"
 #include "GameClient/GUICallbacks.h"
+#include "GameClient/TouchUI.h"
 
 #include "GameNetwork/GameInfo.h"
 
@@ -179,7 +180,9 @@ static Int fixedCommandPlace( Int type )
 //-------------------------------------------------------------------------------------------------
 /** What the key of `place` did before the grid took it, MSG_INVALID for a key that pressed a cell
 	already.  The grid keeps it for the place's own order and for a place with nothing in it, so S
-	still stops a selection whose bar has no stop button, and still calls off a building going up. */
+	still stops a selection whose bar has no stop button, and still calls off a building going up.  E
+	selected the matching units before Grid Keys moved that to U, and an empty E cell still does
+	(issue 301): a building's E is mostly empty, and a factory's third unit keeps the key. */
 //-------------------------------------------------------------------------------------------------
 static GameMessage::Type orderAtPlace( Int place )
 {
@@ -191,8 +194,14 @@ static GameMessage::Type orderAtPlace( Int place )
 		case COMMAND_PLACE_GUARD:				return GameMessage::MSG_META_TOGGLE_GUARD;
 		case COMMAND_PLACE_HOLD:				return GameMessage::MSG_META_HOLD_POSITION;
 		case COMMAND_PLACE_MOVE:				return GameMessage::MSG_META_TOGGLE_MOVE;
+		case COMMAND_PLACE_E:						return GameMessage::MSG_META_SELECT_MATCHING_UNITS;
 	}
 	return GameMessage::MSG_INVALID;
+}
+
+Int ControlBar_orderAtPlace( Int place )
+{
+	return (Int)orderAtPlace( place );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1191,7 +1200,7 @@ namespace
 		return talents.size() == TALENT_SCIENCE_COUNT ? &talents : NULL;
 	}
 
-	/// each card's picture, the mapped image carrying its science's name (TRPowers.ini has Turkiye's),
+	/// each card's picture, the mapped image carrying its science's name (ReforgedHud<Side>Talents.ini),
 	/// NULL for a card without one. The tree is the player template's, data that never changes in a
 	/// match, so the draw may read it without the snapshot; looked up again only when the tree does.
 	const Image *const *talentPictures( const Player *player )
@@ -1471,7 +1480,7 @@ void ControlBar::populateTalents( Player *player )
 		if( talents )
 		{
 			TheScienceStore->getNameAndDescription( ( *talents )[ i ], view.name[ i ], description );
-			// SCIENCE_TurkiyeTalent6A's gist is SCIENCE:TurkiyeTalent6AShort; a label no layer has stays off the plate
+			// SCIENCE_ChinaTalent6A's gist is SCIENCE:ChinaTalent6AShort; a label no layer has stays off the plate
 			const AsciiString internal = TheScienceStore->getInternalNameForScience( ( *talents )[ i ] );
 			if( internal.startsWith( "SCIENCE_" ) )
 			{
@@ -1552,6 +1561,12 @@ Bool ControlBar::drawFadingPurchaseScience( GameWindow *window, Int alpha )
 {
 	if( window == NULL || m_scienceLayout == NULL || window != m_scienceLayout->getFirstWindow() )
 		return FALSE;
+	// the phone's page draws itself whole (GeneralsExpPoints_touchLayout): no fade of the desktop panels
+	if( TouchUI_enabled() && window->winGetDrawFunc() != drawTalentWindow && window->winGetDrawFunc() != NULL )
+	{
+		window->winGetDrawFunc()( window, window->winGetInstanceData() );
+		return TRUE;
+	}
 
 	theTalentAlpha = MAX( 0, MIN( alpha, 255 ) );
 	drawTalentWindow( window, window->winGetInstanceData() );
@@ -6933,8 +6948,6 @@ static const Image *mirroredPowerTrayPiece( const char *piece, const Image *stan
 		prefix = "China";
 	else if( side.startsWith( "GLA" ) )
 		prefix = "Gla";
-	else if( side.startsWith( "Turkiye" ) )
-		prefix = "Turkiye";
 	AsciiString name;
 	name.format( "%sProTray%s", prefix, piece );
 	const Image *image = TheMappedImageCollection ? TheMappedImageCollection->findImageByName( name ) : NULL;

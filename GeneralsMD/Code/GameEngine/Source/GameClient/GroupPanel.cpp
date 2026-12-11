@@ -295,8 +295,6 @@ static AsciiString sidePrefix( void )
 		return AsciiString( "China" );
 	if( side.startsWith( "GLA" ) )
 		return AsciiString( "Gla" );
-	if( side.startsWith( "Turkiye" ) )
-		return AsciiString( "Turkiye" );
 	return AsciiString( "America" );
 }
 
@@ -598,9 +596,14 @@ static void countTraining( Object *obj, void *userData )
 	const ProductionUpdateInterface *pu = obj->getProductionUpdateInterface();
 	if( pu == NULL )
 		return;
+	// this seat's squads only: a shared Player's other seats tag theirs past it (Player::squadTag)
+	const Int firstTag = Player::squadTag( ThePlayerList->getLocalSeat(), 0 );
 	for( const ProductionEntry *p = pu->firstProduction(); p; p = pu->nextProduction( p ) )
-		if( p->getProductionType() == PRODUCTION_UNIT && isValidHotkeySquadIndex( p->getReinforcementSquad() ) )
-			training[ p->getReinforcementSquad() ] += p->getProductionQuantityRemaining();
+	{
+		const Int hotkey = p->getReinforcementSquad() - firstTag;
+		if( p->getProductionType() == PRODUCTION_UNIT && isValidHotkeySquadIndex( hotkey ) )
+			training[ hotkey ] += p->getProductionQuantityRemaining();
+	}
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -619,7 +622,7 @@ static void gatherSquads( Player *player )
 	for( Int k = 0; k < NUM_HOTKEY_SQUADS; k++ )
 	{
 		const Int squad = KEY_ORDER[ k ];
-		const Squad *members = player->getHotkeySquad( squad );
+		const Squad *members = player->getHotkeySquad( squad, ThePlayerList->getLocalSeat() );
 		if( members == NULL )
 			continue;
 
@@ -678,7 +681,7 @@ static void gatherSquads( Player *player )
 				best = types[ t ].second;
 				row.main = types[ t ].first;
 			}
-		row.coming = player->countGroupReinforcements( squad );
+		row.coming = player->countGroupReinforcements( Player::squadTag( ThePlayerList->getLocalSeat(), squad ) );
 		s_rows[ s_rowCount++ ] = row;
 	}
 }
@@ -879,7 +882,7 @@ static void countFreeSlots( Object *obj, void *userData )
 	* send a hundred orders the logic would refuse.  The logic picks the factory for each, unless the
 	* sidebar's picker named one. */
 //-------------------------------------------------------------------------------------------------
-void GroupPanel_queueUnit( const ThingTemplate *thing, Int squad, ObjectID factory )
+Int GroupPanel_queueUnit( const ThingTemplate *thing, Int squad, ObjectID factory )
 {
 	Player *player = ThePlayerList->getLocalPlayer();
 	FreeSlots slots = { thing, 0, factory };
@@ -898,6 +901,7 @@ void GroupPanel_queueUnit( const ThingTemplate *thing, Int squad, ObjectID facto
 		if( factory != INVALID_ID )
 			msg->appendObjectIDArgument( factory );
 	}
+	return max( wanted, 0 );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1134,7 +1138,7 @@ static Bool chosenSquadSelected( Player *player )
 	if( TheGameLogic->getFrame() - s_chosenFrame < CHOSEN_GRACE )
 		return TRUE;
 
-	const Squad *squad = player->getHotkeySquad( s_chosenSquad );
+	const Squad *squad = player->getHotkeySquad( s_chosenSquad, ThePlayerList->getLocalSeat() );
 	if( squad == NULL )
 		return FALSE;
 	for( DrawableListCIt it = selected->begin(); it != selected->end(); ++it )
@@ -1175,7 +1179,7 @@ static Bool chosenHasStructure( void )
 //-------------------------------------------------------------------------------------------------
 static void selectArrivals( Player *player )
 {
-	const Squad *squad = isValidHotkeySquadIndex( s_shownSquad ) ? player->getHotkeySquad( s_shownSquad ) : NULL;
+	const Squad *squad = isValidHotkeySquadIndex( s_shownSquad ) ? player->getHotkeySquad( s_shownSquad, ThePlayerList->getLocalSeat() ) : NULL;
 	if( squad == NULL )
 	{
 		s_seenSquad = -1;
@@ -1191,11 +1195,13 @@ static void selectArrivals( Player *player )
 	{
 		const Bool seen = fresh || std::find( s_seenMembers.begin(), s_seenMembers.end(), *it ) != s_seenMembers.end();
 		Object *obj = seen ? NULL : TheGameLogic->findObjectByID( *it );
-		if( obj != NULL && obj->getReinforcementSquad() == s_shownSquad && !obj->isEffectivelyDead() )
+		if( obj != NULL && obj->getReinforcementSquad() == Player::squadTag( ThePlayerList->getLocalSeat(), s_shownSquad )
+				&& !obj->isEffectivelyDead() )
 		{
-			// no drawable yet: looked at again on the next draw
+			// no drawable yet, or still in the tunnel: looked at again on the next draw.  marking a
+			// contained one as seen here is how it came out of the tunnel and never joined the selection.
 			Drawable *draw = obj->getDrawable();
-			if( draw == NULL )
+			if( draw == NULL || obj->isContained() )
 				continue;
 			const Int most = TheInGameUI->getMaxSelectCount();
 			if( !draw->isSelected() && obj->isSelectable() && !obj->isContained()
@@ -1724,9 +1730,11 @@ void GroupPanel_draw( Int rightTop )
 	}
 
 	// a watcher, a replay, a hidden command bar (cinematics), the Classic layout and the Red Alert style
-	// sidebar get neither half; the squads' keys are the command map's and work without it
+	// sidebar get neither half; the squads' keys are the command map's and work without it. Under touch
+	// the TEAM key and the message lines stand where both halves would
 	Player *player = ThePlayerList->getLocalPlayer();
-	if( player == NULL || !player->isPlayerActive() || TheGameLogic->isInReplayGame() || TheInGameUI->isQuitMenuVisible()
+	if( TheGlobalData->m_touchControls
+			|| player == NULL || !player->isPlayerActive() || TheGameLogic->isInReplayGame() || TheInGameUI->isQuitMenuVisible()
 			|| TheGlobalData->m_hudLayout == HUD_LAYOUT_RETAIL || TheControlBar->isSidebarLayout()
 			|| controlBarTop( ControlBar::CB_PANEL_LEFT ) >= (Int)TheDisplay->getHeight() )
 	{
@@ -1825,6 +1833,8 @@ void GroupPanel_pressTrayEntry( Int index )
 //-------------------------------------------------------------------------------------------------
 void GroupPanel_squadChosen( Int squad )
 {
+	if( TheGlobalData->m_touchControls )
+		return;		// no tray under touch: the TEAM key builds for the squad
 	s_chosenSquad = isValidHotkeySquadIndex( squad ) ? squad : -1;
 	s_chosenFrame = TheGameLogic->getFrame();
 }

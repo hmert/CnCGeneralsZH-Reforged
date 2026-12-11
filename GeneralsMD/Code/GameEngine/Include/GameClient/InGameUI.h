@@ -421,6 +421,9 @@ public:  // ********************************************************************
 	virtual void message( AsciiString stringManagerLabel, ... );///< display a message to the user
 	void playerMessage( Player *player, const UnicodeString &text );	///< a message about that player, in his colour
 	void chatMessage( Player *player, const UnicodeString &text );		///< a line of chat, "[name] text" in his colour
+	/// a watcher's line for a general's power or superweapon used, "name: power" in the user's colour, with a
+	/// radar ping where it went; a click on the line looks there. Client only; the logic calls it mid-tick
+	void powerUsedMessage( const Player *owner, const UnicodeString &power, const Coord3D *at );
 	virtual void toggleMessages( void ) { m_messagesOn = 1 - m_messagesOn; }	///< toggle messages on/off
 	virtual Bool isMessagesOn( void ) { return m_messagesOn; }	///< are the display messages on
 	void freeMessageResources( void );				///< empty the message list
@@ -1191,10 +1194,16 @@ public:  // ********************************************************************
 	/// A production cell takes the camera to its building, or with `cancel` takes the newest of its
 	/// items off that building's queue; one of your own superweapons takes the camera to it
 	Bool handleHudCellClick( const ICoord2D *mouse, Bool cancel );
+	/// Click on the GG surrender countdown Cancel button or the Match Paused Resume button
+	Bool handleOverlayClick( const ICoord2D *mouse );
+	/// Escape cancels an active GG surrender countdown
+	Bool handleOverlayEscape( void );
 
-	/// The wheel over the airlift panel, drawn on the last pass: TRUE when the panel is under it; over a
-	/// unit's cell it moves the count
-	Bool handleAirliftWheel( const ICoord2D *mouse, Real notches );
+	/// 10-second surrender countdown triggered when an active player types "gg" in chat
+	void startGGCountdown( void );
+	void cancelGGCountdown( void );
+	Bool isGGCountdownActive( void ) const { return m_ggCountdownActive; }
+
 	/// The wheel over the observer board, drawn on the last pass: TRUE when the board is under it; it steps
 	/// the picked stat
 	Bool handleConsoleWheel( const ICoord2D *mouse, Real notches );
@@ -1632,6 +1641,9 @@ protected:
 	void drawOnlineNotice( void );				///< the online service's notice banner, on every screen, over everything
 	Int hudStripBottom( void ) const;			///< first screen row below that strip, 0 while it is not drawn
 	void drawKickVoteBanner( void );			///< the open vote kick, top middle, while there is one
+	void drawGGSurrenderBanner( void );		///< 10-second surrender countdown after typing "gg", with Cancel button
+	void drawMatchPauseBanner( void );		///< top-center banner while /pause is active, with Resume button
+	void updateGGCountdown( void );				///< ticks the GG surrender countdown and fires MSG_SELF_DESTRUCT on 0
 	void drawProductionList( void );			///< the production list, cameos on the left above the control bar
 	void drawRadarAlarmPointers( void );	///< a chevron at the view's edge toward each alarm off the screen
 	DisplayString *cellString( DisplayString *&string, const UnicodeString &text );	///< a cell's kept readout string
@@ -1659,10 +1671,12 @@ protected:
 		DisplayString *text;
 		UnsignedInt frame;					///< the logic frame it was written on
 		Color color;
+		Bool hasPlace;							///< a click on the line looks at place
+		Coord3D place;
 	};
 	ClassicMessage							m_classicMessages[ CLASSIC_MESSAGES ];	///< newest first
 	UnsignedInt									m_classicMessageFadeFrame;			///< the last retail 30 Hz frame the fade was stepped on
-	void addClassicMessage( const UnicodeString &text, const Color *color );
+	void addClassicMessage( const UnicodeString &text, const Color *color, const Coord3D *place = NULL );
 	void fadeClassicMessages( void );
 	void drawClassicMessages( void );
 	void freeClassicMessages( void );
@@ -1720,6 +1734,10 @@ protected:
 	IRegion2D										m_productionListTab;
 	ObjectID										m_hero;										///< the local player's living hero, the sweep's, INVALID_ID for none
 	IRegion2D										m_heroCell;								///< the hero's cell over the queue, empty when not drawn
+	Bool												m_ggCountdownActive;			///< TRUE while the 10-second "gg" surrender countdown is running
+	UnsignedInt									m_ggCountdownEndMs;				///< wall-clock deadline when surrender fires
+	IRegion2D										m_ggCancelRect;						///< Cancel button hitbox on the GG surrender banner
+	IRegion2D										m_pauseResumeRect;				///< Resume button hitbox on the /pause banner
 	IRegion2D										m_superweaponPlace[ SUPERWEAPON_LIST_CELLS ];
 	ObjectID										m_superweaponJump[ SUPERWEAPON_LIST_CELLS ];	///< the building a click looks at, INVALID_ID for none
 	/// the Classic layout's superweapon lines: laid out by postDraw, drawn by drawHudOverlay, over the health bars

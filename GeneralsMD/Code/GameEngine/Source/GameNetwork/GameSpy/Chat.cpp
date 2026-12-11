@@ -31,6 +31,7 @@
 
 #include "Common/AudioEventRTS.h"
 #include "Common/INI.h"
+#include "Common/MultiplayerSettings.h"
 #include "GameClient/DisplayString.h"
 #include "GameClient/DisplayStringManager.h"
 #include "GameClient/GameFont.h"
@@ -323,8 +324,9 @@ void GameSpyInfo::addChat( PlayerInfo p, UnicodeString msg, Bool isPublic, Bool 
 	}
 
 	/* Room for the sender's zerohour.gg badges before his name, which the chat log draws over it
-		 (LobbyChatBadges): spaces in the list's font as wide as the icons and a gap.  Only a sender with
-		 badges gets them, and never a line that goes to the match's message area. */
+		 (LobbyChatBadges): spaces in the list's font at least as wide as the icons and a gap.  Whole spaces
+		 overshoot, so the log draws such a line's words itself, moved back to the exact gap.  Only a sender
+		 with badges gets them, and never a line that goes to the match's message area. */
 	const Bool inMatch = TheGameSpyGame && TheGameSpyGame->isInGame() && TheGameSpyGame->isGameInProgress();
 	GameFont *font = win ? win->winGetFont() : NULL;
 	// LobbyUtils' chatBadgeSize: a row's words high at most, 18 at 1080
@@ -348,7 +350,31 @@ void GameSpyInfo::addChat( PlayerInfo p, UnicodeString msg, Bool isPublic, Bool 
 		}
 	}
 
-	Int index = addText(fullMsg, GameSpyColor[style], win);
+	Color chatColor = GameSpyColor[style];
+	if (!inMatch && isPublic && TheGameSpyInfo && TheMultiplayerSettings)
+	{
+		GameSpyStagingRoom *room = TheGameSpyInfo->getCurrentStagingRoom();
+		if (room && room->isInGame())
+		{
+			for (Int i = 0; i < MAX_SLOTS; ++i)
+			{
+				GameSlot *gs = room->getSlot(i);
+				if (gs && gs->isHuman() && gs->getName().compareNoCase(name) == 0)
+				{
+					const Int colorIndex = gs->getColor();
+					if (colorIndex >= 0)
+					{
+						MultiplayerColorDefinition *def = TheMultiplayerSettings->getColor(colorIndex);
+						if (def)
+							chatColor = UIStyle::readable(def->getColor());
+					}
+					break;
+				}
+			}
+		}
+	}
+
+	Int index = addText(fullMsg, chatColor, win);
 	if (index >= 0)
 	{
 		GadgetListBoxSetItemData(win, (void *)(intptr_t)p.m_profileID, index);

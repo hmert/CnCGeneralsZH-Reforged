@@ -84,17 +84,18 @@
 #include "GameClient/ObserverCamera.h"
 #include "GameClient/ParticleSys.h"
 #include "GameClient/PlaceEventTranslator.h"
-#include "GameClient/RadarContactMarks.h"
 #include "GameClient/RayEffect.h"
 #include "GameClient/SelectionXlat.h"
 #include "GameClient/Shell.h"
 #include "GameClient/Snow.h"
 #include "GameClient/TerrainVisual.h"
 #include "GameLogic/TerrainLogic.h"
+#include "GameLogic/ApocalypseDirector.h"
 #include "GameClient/TankSkin.h"
 #include "GameClient/View.h"
 #include "GameClient/VideoPlayer.h"
 #include "GameClient/WindowXlat.h"
+#include "GameClient/TouchControls.h"
 #include "GameLogic/FPUControl.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/GhostObject.h"
@@ -180,6 +181,14 @@ Bool GameClient_hiddenByShroud( ObjectShroudStatus status, Bool ownPlacementSilh
 		return FALSE;
 
 	return status >= OBJECTSHROUD_FOGGED;
+}
+
+//-------------------------------------------------------------------------------------------------
+/// the object's shroud status for drawing it: an Apocalypse boss shows through the fog ring band
+static ObjectShroudStatus shroudForDrawing( const Object *object, Int playerIndex )
+{
+	return TheApocalypseDirector != NULL ? TheApocalypseDirector->shroudSeenBy( object, playerIndex )
+		: object->getShroudedStatus( playerIndex );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -388,6 +397,8 @@ void GameClient::init( void )
 		// since we only allocate one of each, don't bother pooling 'em
 		// ahead of the window system, so the console owns the key above Tab and every key it types
 		m_translators[ m_numTranslators++ ] =	TheMessageStream->attachTranslator( MSGNEW("GameClientSubsystem") GameConsoleTranslator, 5 );
+		// ahead of the windows, so a thumb on a touch control is the control's and not the command bar's
+		m_translators[ m_numTranslators++ ] =	TheMessageStream->attachTranslator( MSGNEW("GameClientSubsystem") TouchControlsTranslator, 8 );
 		m_translators[ m_numTranslators++ ] =	TheMessageStream->attachTranslator( MSGNEW("GameClientSubsystem") WindowTranslator,     10 );
 		m_translators[ m_numTranslators++ ] =	TheMessageStream->attachTranslator( MSGNEW("GameClientSubsystem") MetaEventTranslator,	20 );
 		m_translators[ m_numTranslators++ ] =	TheMessageStream->attachTranslator( MSGNEW("GameClientSubsystem") HotKeyTranslator,	25 );
@@ -956,7 +967,7 @@ void GameClient::update( void )
 	Bool freezeTime = TheTacticalView->isTimeFrozen() && !TheTacticalView->isCameraMovementFinished();
 	freezeTime = freezeTime || TheScriptEngine->isTimeFrozenDebug();
 	freezeTime = freezeTime || TheScriptEngine->isTimeFrozenScript();
-	freezeTime = freezeTime || TheGameLogic->isGamePaused();
+	freezeTime = freezeTime || TheGameLogic->isGamePaused() || TheGameLogic->isMatchPaused();
 	// the player whose fog is drawn: this machine's, or the one a watcher looks through with fog on
 	Int localPlayerIndex = ThePlayerList ? TheObserverCamera.getShroudPlayerIndex() : 0;
 
@@ -1030,7 +1041,7 @@ void GameClient::update( void )
 						for (Int p=0; p<numNonLocalPlayers; p++, playerIndex++)
 							object->getShroudedStatus(*playerIndex);
 					}
-					ObjectShroudStatus ss=object->getShroudedStatus(localPlayerIndex);
+					ObjectShroudStatus ss=shroudForDrawing(object, localPlayerIndex);
 					// EA's grace for the dead below never ran here: nothing recorded when the player last saw
 					// a drawable clear, so a shot-down aircraft or a wreck that carried on into the fog was
 					// hidden or blew up unseen there. Recorded for the dead only, so the living leave sight
@@ -1096,7 +1107,7 @@ void GameClient::update( void )
 		forDraw.hasObject = object != NULL;
 		if( object )
 		{
-			draw->setShroudForDraw( object->getShroudedStatus( localPlayerIndex ), object->isEffectivelyDead() );
+			draw->setShroudForDraw( shroudForDrawing( object, localPlayerIndex ), object->isEffectivelyDead() );
 			// the dead burn away where they stood instead of sinking, where the scene can draw it
 			if( object->isEffectivelyDead() )
 				draw->takeDissolve( object );
@@ -1132,10 +1143,6 @@ void GameClient::update( void )
 		draw->setShroudForDraw( status, FALSE );
 	}
 	GameEngine_notePark( PARK_DRAWREADS, parkStart );
-
-	// what a Turkiye radar paints in the fog, laid for the draw below from the walk above: from
-	// InGameUI::update, after the draw, a ring stayed one picture under a unit that walked into sight
-	RadarContactMarks_update();
 
 	// update all particle systems
 	if( !freezeTime )
